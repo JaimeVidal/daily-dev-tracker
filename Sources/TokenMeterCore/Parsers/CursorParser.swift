@@ -160,6 +160,7 @@ public struct CursorParser: Sendable {
                     dailyByDateAndModel: local.dailyByModel,
                     sessionDays: sessionDays,
                     modelSessionDays: modelSessionDays,
+                    dailyLimitHits: local.dailyLimitHits,
                     isEstimate: true,
                     apiError: error.localizedDescription
                 )
@@ -177,6 +178,7 @@ public struct CursorParser: Sendable {
             dailyByDateAndModel: local.dailyByModel,
             sessionDays: sessionDays,
             modelSessionDays: modelSessionDays,
+            dailyLimitHits: local.dailyLimitHits,
             isEstimate: true,
             apiError: nil
         )
@@ -188,10 +190,12 @@ public struct CursorParser: Sendable {
         modelSessionDays: inout [String: [String: Set<String>]]
     ) -> (
         daily: [String: (tokens: TokenCounts, usd: Double)],
-        dailyByModel: [String: [String: (tokens: TokenCounts, usd: Double)]]
+        dailyByModel: [String: [String: (tokens: TokenCounts, usd: Double)]],
+        dailyLimitHits: [String: Int]
     ) {
         var daily: [String: (tokens: TokenCounts, usd: Double)] = [:]
         var dailyByModel: [String: [String: (tokens: TokenCounts, usd: Double)]] = [:]
+        var dailyLimitHits: [String: Int] = [:]
 
         // IDE bubbles via indexed key range per active composer
         if !activeComposers.isEmpty,
@@ -201,6 +205,7 @@ public struct CursorParser: Sendable {
                 let lower = "bubbleId:\(comp.id):"
                 let upper = "bubbleId:\(comp.id);"
                 var compTokens = TokenCounts.zero
+                var composerHitLimit = false
 
                 try? reader.query(
                     "SELECT value FROM cursorDiskKV WHERE key >= ? AND key < ?",
@@ -209,6 +214,12 @@ public struct CursorParser: Sendable {
                     guard let data = SQLiteReader.columnData(stmt, index: 0),
                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                         return
+                    }
+                    if !composerHitLimit, (obj["errorDetails"] != nil || (obj["isError"] as? Bool) == true) {
+                        let errText = "\(obj["errorDetails"] ?? "") \(obj["text"] ?? "")".lowercased()
+                        if errText.contains("rate limit") || errText.contains("usage limit") || errText.contains("hit your limit") || errText.contains("quota exceeded") || errText.contains("429") {
+                            composerHitLimit = true
+                        }
                     }
                     if let tc = obj["tokenCount"] as? [String: Any] {
                         let inp = tc["inputTokens"] as? Int ?? 0
@@ -244,6 +255,9 @@ public struct CursorParser: Sendable {
                     }
                 }
 
+                if composerHitLimit {
+                    dailyLimitHits[comp.dayKey, default: 0] += 1
+                }
                 if compTokens.total > 0 {
                     let rawModel = comp.model ?? "claude-sonnet-4-5"
                     let displayModel = PricingTable.displayModelName(rawModel)
@@ -323,7 +337,7 @@ public struct CursorParser: Sendable {
             }
         }
 
-        return (daily, dailyByModel)
+        return (daily, dailyByModel, dailyLimitHits)
     }
 
     private func findCLIStores(cutoff: Date?) -> [URL] {

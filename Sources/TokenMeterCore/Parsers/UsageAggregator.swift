@@ -124,6 +124,7 @@ public struct UsageAggregator: Sendable {
         var totalTokens = 0
         var totalUSD = 0.0
         var totalSessions = 0
+        var totalLimitHits = 0
 
         // Per-model aggregation across all providers
         var rawModelTotals: [String: (tokens: TokenCounts, usd: Double)] = [:]
@@ -190,17 +191,23 @@ public struct UsageAggregator: Sendable {
                 }
             }
 
+            let limitHits = dayKeys.reduce(into: 0) { sum, dk in
+                sum += res.dailyLimitHits[dk] ?? 0
+            }
+
             summaries.append(ProviderSummary(
                 provider: provider,
                 tokens: provTokens,
                 usd: provUSD,
                 sessions: sessionCount,
+                limitHits: limitHits,
                 isEstimate: res.isEstimate
             ))
 
             totalTokens += provTokens.total
             totalUSD += provUSD
             totalSessions += sessionCount
+            totalLimitHits += limitHits
         }
 
         // Top 6 models + "Other"
@@ -269,6 +276,7 @@ public struct UsageAggregator: Sendable {
             totalTokens: totalTokens,
             totalUSD: totalUSD,
             totalSessions: totalSessions,
+            totalLimitHits: totalLimitHits,
             cursorMode: cursorMode,
             cursorAPIError: cursorRes?.apiError
         )

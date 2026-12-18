@@ -190,6 +190,9 @@ public struct CodexParser: Sendable {
             }
             result.dailyByDateAndModel[dayKey] = dayModels
         }
+        for (dayKey, hits) in entry.dailyLimitHits where hits > 0 {
+            result.dailyLimitHits[dayKey, default: 0] += hits
+        }
         if !entry.sessionDayKeys.isEmpty {
             result.sessionDays[filePath, default: []].formUnion(entry.sessionDayKeys)
         }
@@ -213,6 +216,8 @@ public struct CodexParser: Sendable {
         var dailyByModel: [String: [String: CachedDayStats]] = [:]
         var sessionDayKeys: Set<String> = []
         var modelSessionDayKeys: [String: Set<String>] = [:]
+        var dailyLimitHits: [String: Int] = [:]
+        var lastLimitHitDate: Date?
 
         var currentModel: String?
         var lastCumulativeTotal: Int?
@@ -239,8 +244,27 @@ public struct CodexParser: Sendable {
             }
 
             guard type == "event_msg",
-                  (payload["type"] as? String) == "token_count",
-                  let info = payload["info"] as? [String: Any],
+                  (payload["type"] as? String) == "token_count" else {
+                return
+            }
+
+            if let rl = payload["rate_limits"] as? [String: Any] {
+                let reachedType = (rl["rate_limit_reached_type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let spendReached = (rl["spend_control_reached"] as? Bool) == true
+                let primaryPct = ((rl["primary"] as? [String: Any])?["used_percent"] as? NSNumber)?.doubleValue ?? 0
+                let secondaryPct = ((rl["secondary"] as? [String: Any])?["used_percent"] as? NSNumber)?.doubleValue ?? 0
+                if !reachedType.isEmpty || spendReached || primaryPct >= 100 || secondaryPct >= 100,
+                   let tsStr = obj["timestamp"] as? String,
+                   let date = isoWithFrac.date(from: tsStr) ?? isoPlain.date(from: tsStr) {
+                    if lastLimitHitDate == nil || abs(date.timeIntervalSince(lastLimitHitDate!)) >= 900 {
+                        let dk = DateFormatting.localDayKey(from: date, calendar: calendar)
+                        dailyLimitHits[dk, default: 0] += 1
+                        lastLimitHitDate = date
+                    }
+                }
+            }
+
+            guard let info = payload["info"] as? [String: Any],
                   let lastUsage = info["last_token_usage"] as? [String: Any] else {
                 return
             }
@@ -294,6 +318,7 @@ public struct CodexParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
+            dailyLimitHits: dailyLimitHits,
             isSubagent: false,
             provider: .codex
         )

@@ -17,6 +17,7 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
     public var dailyByModel: [String: [String: CachedDayStats]]
     public var sessionDayKeys: Set<String>
     public var modelSessionDayKeys: [String: Set<String>]
+    public var dailyLimitHits: [String: Int]
     public var isSubagent: Bool
     public var provider: Provider?
 
@@ -27,6 +28,7 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
         dailyByModel: [String: [String: CachedDayStats]] = [:],
         sessionDayKeys: Set<String>,
         modelSessionDayKeys: [String: Set<String>] = [:],
+        dailyLimitHits: [String: Int] = [:],
         isSubagent: Bool,
         provider: Provider? = nil
     ) {
@@ -36,8 +38,26 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
         self.dailyByModel = dailyByModel
         self.sessionDayKeys = sessionDayKeys
         self.modelSessionDayKeys = modelSessionDayKeys
+        self.dailyLimitHits = dailyLimitHits
         self.isSubagent = isSubagent
         self.provider = provider
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case mtime, size, dailyRecords, dailyByModel, sessionDayKeys, modelSessionDayKeys, dailyLimitHits, isSubagent, provider
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.mtime = try c.decode(TimeInterval.self, forKey: .mtime)
+        self.size = try c.decode(Int64.self, forKey: .size)
+        self.dailyRecords = try c.decodeIfPresent([String: CachedDayStats].self, forKey: .dailyRecords) ?? [:]
+        self.dailyByModel = try c.decodeIfPresent([String: [String: CachedDayStats]].self, forKey: .dailyByModel) ?? [:]
+        self.sessionDayKeys = try c.decodeIfPresent(Set<String>.self, forKey: .sessionDayKeys) ?? []
+        self.modelSessionDayKeys = try c.decodeIfPresent([String: Set<String>].self, forKey: .modelSessionDayKeys) ?? [:]
+        self.dailyLimitHits = try c.decodeIfPresent([String: Int].self, forKey: .dailyLimitHits) ?? [:]
+        self.isSubagent = try c.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
+        self.provider = try c.decodeIfPresent(Provider.self, forKey: .provider)
     }
 }
 

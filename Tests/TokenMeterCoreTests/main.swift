@@ -324,6 +324,51 @@ func testDeletedConversationHistoryPreserved() throws {
     sem.wait()
 }
 
+func testLimitHitDetectionAndLegacyCacheDecode() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    var utcCal = Calendar(identifier: .gregorian)
+    utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+
+    // 1. Legacy CachedFileEntry JSON without dailyLimitHits or provider decodes cleanly
+    let legacyJSON = #"{"mtime":1700000000,"size":123,"dailyRecords":{},"sessionDayKeys":[],"isSubagent":false}"#.data(using: .utf8)!
+    let decoded = try JSONDecoder().decode(CachedFileEntry.self, from: legacyJSON)
+    assertEqual(decoded.dailyLimitHits, [:])
+    assertEqual(decoded.provider, nil)
+
+    // 2. AGY: ignores 503 capacity error, counts 429/RESOURCE_EXHAUSTED once per 15-min burst
+    let agyJSONL = """
+    {"step_index":1,"created_at":"2026-12-15T08:05:00Z","error":"transport error (Unavailable, HTTP 503): No capacity available"}
+    {"step_index":2,"created_at":"2026-12-15T09:00:00Z","error":"RESOURCE_EXHAUSTED (HTTP 429): Quota exceeded"}
+    {"step_index":3,"created_at":"2026-12-15T09:00:15Z","error":"RESOURCE_EXHAUSTED (HTTP 429): Quota exceeded"}
+    """
+    let agyFile = tmp.appendingPathComponent("agy-limits.jsonl")
+    try agyJSONL.write(to: agyFile, atomically: true, encoding: .utf8)
+    let agyEntry = AgyParser.parseTranscriptFile(url: agyFile, isSubagent: false, calendar: utcCal)
+    assertEqual(agyEntry.dailyLimitHits["2026-12-15"], 1)
+
+    // 3. Claude: detects rate_limit / hit your limit once per 15-min burst
+    let claudeJSONL = """
+    {"timestamp":"2026-12-15T10:00:00.000Z","isApiErrorMessage":true,"error":"rate_limit","message":{"content":"You've hit your limit"}}
+    {"timestamp":"2026-12-15T10:02:00.000Z","isApiErrorMessage":true,"error":"rate_limit","message":{"content":"You've hit your limit"}}
+    """
+    let claudeFile = tmp.appendingPathComponent("claude-limits.jsonl")
+    try claudeJSONL.write(to: claudeFile, atomically: true, encoding: .utf8)
+    let claudeEntry = ClaudeParser.parseFile(url: claudeFile, isSubagent: false, calendar: utcCal)
+    assertEqual(claudeEntry.dailyLimitHits["2026-12-15"], 1)
+
+    // 4. Codex: detects rate_limit_reached_type
+    let codexJSONL = """
+    {"timestamp":"2026-12-15T11:00:00.000Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"rate_limit_reached_type":"primary","primary":{"used_percent":100}}}}
+    """
+    let codexFile = tmp.appendingPathComponent("codex-limits.jsonl")
+    try codexJSONL.write(to: codexFile, atomically: true, encoding: .utf8)
+    let codexEntry = CodexParser.parseFile(url: codexFile, calendar: utcCal)
+    assertEqual(codexEntry.dailyLimitHits["2026-12-15"], 1)
+}
+
 do {
     testPricingCalculations()
     try testClaudeParserDedupAndSubagents()
@@ -331,7 +376,8 @@ do {
     try testAggregatorWindowingAndZeroFill()
     try testPiCodexAndT3Discovery()
     try testDeletedConversationHistoryPreserved()
-    print("All 6 tests passed.")
+    try testLimitHitDetectionAndLegacyCacheDecode()
+    print("All 7 tests passed.")
 } catch {
     fail("Unexpected error: \(error)")
 }

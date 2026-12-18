@@ -215,6 +215,9 @@ public struct ClaudeParser: Sendable {
             }
             result.dailyByDateAndModel[dayKey] = dayModels
         }
+        for (dayKey, hits) in entry.dailyLimitHits where hits > 0 {
+            result.dailyLimitHits[dayKey, default: 0] += hits
+        }
         if !entry.isSubagent {
             if !entry.sessionDayKeys.isEmpty {
                 result.sessionDays[filePath, default: []].formUnion(entry.sessionDayKeys)
@@ -247,6 +250,8 @@ public struct ClaudeParser: Sendable {
         var dedupedByMsgId: [String: UsageRecord] = [:]
         var sessionDayKeys: Set<String> = []
         var modelSessionDayKeys: [String: Set<String>] = [:]
+        var dailyLimitHits: [String: Int] = [:]
+        var lastLimitHitDate: Date?
         var lineIndex = 0
 
         let isoWithFrac = ISO8601DateFormatter()
@@ -256,13 +261,37 @@ public struct ClaudeParser: Sendable {
 
         content.enumerateLines { line, _ in
             lineIndex += 1
-            guard line.contains("\"usage\"") else { return }
+            let hasUsage = line.contains("\"usage\"")
+            let lowerLine = line.lowercased()
+            let mightBeLimit = lowerLine.contains("rate_limit")
+                || lowerLine.contains("hit your limit")
+                || lowerLine.contains("usage limit")
+                || lowerLine.contains("isapierrormessage")
+            guard hasUsage || mightBeLimit else { return }
             guard let lineData = line.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] else {
                 return
             }
 
-            guard let msg = obj["message"] as? [String: Any],
+            if mightBeLimit,
+               let tsStr = obj["timestamp"] as? String,
+               let date = isoWithFrac.date(from: tsStr) ?? isoPlain.date(from: tsStr) {
+                let errField = (obj["error"] as? String)?.lowercased() ?? ""
+                let isApiErr = (obj["isApiErrorMessage"] as? Bool) == true
+                let isLimitHit = errField.contains("rate_limit")
+                    || lowerLine.contains("hit your limit")
+                    || (isApiErr && (lowerLine.contains("rate_limit") || lowerLine.contains("usage limit") || lowerLine.contains("429")))
+                if isLimitHit {
+                    if lastLimitHitDate == nil || abs(date.timeIntervalSince(lastLimitHitDate!)) >= 900 {
+                        let dk = DateFormatting.localDayKey(from: date, calendar: calendar)
+                        dailyLimitHits[dk, default: 0] += 1
+                        lastLimitHitDate = date
+                    }
+                }
+            }
+
+            guard hasUsage,
+                  let msg = obj["message"] as? [String: Any],
                   let usage = msg["usage"] as? [String: Any] else {
                 return
             }
@@ -326,6 +355,7 @@ public struct ClaudeParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
+            dailyLimitHits: dailyLimitHits,
             isSubagent: isSubagent,
             provider: .claude
         )

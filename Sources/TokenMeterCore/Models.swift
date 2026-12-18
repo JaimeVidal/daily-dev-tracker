@@ -243,15 +243,17 @@ public struct ProviderSummary: Sendable, Identifiable, Equatable {
     public let tokens: TokenCounts
     public let usd: Double
     public let sessions: Int
+    public let limitHits: Int
     public let isEstimate: Bool
 
     public var id: Provider { provider }
 
-    public init(provider: Provider, tokens: TokenCounts, usd: Double, sessions: Int, isEstimate: Bool) {
+    public init(provider: Provider, tokens: TokenCounts, usd: Double, sessions: Int, limitHits: Int = 0, isEstimate: Bool) {
         self.provider = provider
         self.tokens = tokens
         self.usd = usd
         self.sessions = sessions
+        self.limitHits = limitHits
         self.isEstimate = isEstimate
     }
 }
@@ -284,6 +286,7 @@ public struct UsageSnapshot: Sendable, Equatable {
     public let totalTokens: Int
     public let totalUSD: Double
     public let totalSessions: Int
+    public let totalLimitHits: Int
     public let cursorMode: CursorDataMode
     public let cursorAPIError: String?
 
@@ -299,6 +302,7 @@ public struct UsageSnapshot: Sendable, Equatable {
         totalTokens: Int,
         totalUSD: Double,
         totalSessions: Int,
+        totalLimitHits: Int = 0,
         cursorMode: CursorDataMode,
         cursorAPIError: String? = nil
     ) {
@@ -313,6 +317,7 @@ public struct UsageSnapshot: Sendable, Equatable {
         self.totalTokens = totalTokens
         self.totalUSD = totalUSD
         self.totalSessions = totalSessions
+        self.totalLimitHits = totalLimitHits
         self.cursorMode = cursorMode
         self.cursorAPIError = cursorAPIError
     }
@@ -353,6 +358,8 @@ public struct ProviderParseResult: Sendable {
     public var sessionDays: [String: Set<String>]
     /// displayModel -> sessionId -> set of local "YYYY-MM-DD" day keys
     public var modelSessionDays: [String: [String: Set<String>]]
+    /// Local "YYYY-MM-DD" -> number of rate/usage limit hits
+    public var dailyLimitHits: [String: Int]
     public var isEstimate: Bool
     public var apiError: String?
 
@@ -361,6 +368,7 @@ public struct ProviderParseResult: Sendable {
         dailyByDateAndModel: [String: [String: (tokens: TokenCounts, usd: Double)]] = [:],
         sessionDays: [String: Set<String>] = [:],
         modelSessionDays: [String: [String: Set<String>]] = [:],
+        dailyLimitHits: [String: Int] = [:],
         isEstimate: Bool = false,
         apiError: String? = nil
     ) {
@@ -368,6 +376,7 @@ public struct ProviderParseResult: Sendable {
         self.dailyByDateAndModel = dailyByDateAndModel
         self.sessionDays = sessionDays
         self.modelSessionDays = modelSessionDays
+        self.dailyLimitHits = dailyLimitHits
         self.isEstimate = isEstimate
         self.apiError = apiError
     }

@@ -152,6 +152,9 @@ public struct AgyParser: Sendable {
             }
             result.dailyByDateAndModel[dayKey] = dayModels
         }
+        for (dayKey, hits) in entry.dailyLimitHits where hits > 0 {
+            result.dailyLimitHits[dayKey, default: 0] += hits
+        }
         if !entry.isSubagent {
             if !entry.sessionDayKeys.isEmpty {
                 result.sessionDays[conversationId, default: []].formUnion(entry.sessionDayKeys)
@@ -183,6 +186,8 @@ public struct AgyParser: Sendable {
         var dedupedByStep: [Int: StepRecord] = [:]
         var sessionDayKeys: Set<String> = []
         var modelSessionDayKeys: [String: Set<String>] = [:]
+        var dailyLimitHits: [String: Int] = [:]
+        var lastLimitHitDate: Date?
         var lineIndex = 0
 
         let isoWithFrac = ISO8601DateFormatter()
@@ -192,11 +197,36 @@ public struct AgyParser: Sendable {
 
         content.enumerateLines { line, _ in
             lineIndex += 1
-            guard line.contains("\"input_tokens\"") || line.contains("\"output_tokens\"") else { return }
+            let hasTokens = line.contains("\"input_tokens\"") || line.contains("\"output_tokens\"")
+            let hasError = line.contains("\"error\"")
+            guard hasTokens || hasError else { return }
             guard let lineData = line.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] else {
                 return
             }
+
+            if hasError, let errVal = obj["error"] {
+                let errStr = String(describing: errVal).lowercased()
+                let isServer503 = errStr.contains("503") || errStr.contains("no capacity available") || errStr.contains("unavailable")
+                let isQuotaLimit = errStr.contains("resource_exhausted")
+                    || errStr.contains("http 429")
+                    || errStr.contains("code 429")
+                    || errStr.contains("quota exceeded")
+                    || errStr.contains("rate limit")
+                    || errStr.contains("usage limit")
+                    || errStr.contains("hit your limit")
+                if isQuotaLimit && !isServer503,
+                   let tsStr = obj["created_at"] as? String,
+                   let date = isoWithFrac.date(from: tsStr) ?? isoPlain.date(from: tsStr) {
+                    if lastLimitHitDate == nil || abs(date.timeIntervalSince(lastLimitHitDate!)) >= 900 {
+                        let dk = DateFormatting.localDayKey(from: date, calendar: calendar)
+                        dailyLimitHits[dk, default: 0] += 1
+                        lastLimitHitDate = date
+                    }
+                }
+            }
+
+            guard hasTokens else { return }
 
             let input = obj["input_tokens"] as? Int ?? 0
             let output = obj["output_tokens"] as? Int ?? 0
@@ -248,6 +278,7 @@ public struct AgyParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
+            dailyLimitHits: dailyLimitHits,
             isSubagent: isSubagent,
             provider: .agy
         )

@@ -253,13 +253,28 @@ struct WidgetView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
 
-                Text("\(store.snapshot.totalSessions) sessions")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(.primary.opacity(0.08)))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("\(store.snapshot.totalSessions) sessions")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.primary.opacity(0.08)))
+                        .foregroundStyle(.secondary)
+
+                    let hits = store.snapshot.totalLimitHits
+                    let breakdown = store.snapshot.providers
+                        .map { "\($0.provider.displayName) \($0.limitHits)" }
+                        .joined(separator: " · ")
+                    Text(hits == 1 ? "1 limit" : "\(hits) limits")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(hits > 0 ? Color.orange.opacity(0.18) : .primary.opacity(0.06)))
+                        .foregroundStyle(hits > 0 ? Color.orange : Color.secondary)
+                        .help("Rate/usage limit hits (\(store.selectedWindow.label)): \(breakdown)")
+                }
             }
 
             Spacer(minLength: 4)

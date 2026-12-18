@@ -15,8 +15,8 @@ if CommandLine.arguments.contains("--dump-stats") {
         for window in TimeWindow.allCases {
             let snap = UsageAggregator.buildSnapshot(from: raw, window: window)
             print("=== TokenMeter \(window.label) [\(snap.chartGranularity.rawValue), \(snap.chartBucketKeys.count) buckets] ===")
-            print(String(format: "Total: $%.2f | %lld tokens | %d sessions | cursor=%@",
-                         snap.totalUSD, Int64(snap.totalTokens), snap.totalSessions, snap.cursorMode.rawValue))
+            print(String(format: "Total: $%.2f | %lld tokens | %d sessions | %d limits | cursor=%@",
+                         snap.totalUSD, Int64(snap.totalTokens), snap.totalSessions, snap.totalLimitHits, snap.cursorMode.rawValue))
             for p in snap.providers {
                 print(String(format: "  %-7s | $%8.2f | %14lld tok | %4d sessions%@",
                              (p.provider.displayName as NSString).utf8String!,

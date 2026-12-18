@@ -283,13 +283,55 @@ func testPiCodexAndT3Discovery() throws {
     assertEqual(discovered.count, 3)
 }
 
+func testDeletedConversationHistoryPreserved() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let projectsDir = tmp.appendingPathComponent(".claude/projects/demo", isDirectory: true)
+    try FileManager.default.createDirectory(at: projectsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    let cacheURL = tmp.appendingPathComponent("usage-history.json")
+    let cache = FileParseCache(cacheURL: cacheURL)
+
+    let sessionFile = projectsDir.appendingPathComponent("conv-1.jsonl")
+    let jsonl = """
+    {"timestamp":"2026-12-14T10:00:00.000Z","message":{"id":"m1","model":"claude-opus-4-6","usage":{"input_tokens":5000,"output_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000}}}
+    """
+    try jsonl.write(to: sessionFile, atomically: true, encoding: .utf8)
+
+    var utcCal = Calendar(identifier: .gregorian)
+    utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+    let cal = utcCal
+    let parser = ClaudeParser(projectsDirectory: projectsDir, cache: cache)
+
+    let sem = DispatchSemaphore(value: 0)
+    Task.detached {
+        let first = await parser.parse(cutoff: nil, calendar: cal)
+        assertEqual(first.dailyByDate["2026-12-14"]?.tokens.total, 8000)
+        assertEqual(first.sessionDays.count, 1)
+
+        // Delete the conversation file from disk
+        try? FileManager.default.removeItem(at: sessionFile)
+
+        // Reload with a fresh cache instance reading from disk
+        let reloadedCache = FileParseCache(cacheURL: cacheURL)
+        let parser2 = ClaudeParser(projectsDirectory: projectsDir, cache: reloadedCache)
+        let res = await parser2.parse(cutoff: nil, calendar: cal)
+        assertEqual(res.dailyByDate["2026-12-14"]?.tokens.total, 8000)
+        assertEqual(res.sessionDays.count, 1)
+        assertTrue(res.dailyByDateAndModel["2026-12-14"]?["Opus 4.6"] != nil)
+        sem.signal()
+    }
+    sem.wait()
+}
+
 do {
     testPricingCalculations()
     try testClaudeParserDedupAndSubagents()
     try testAgyParserStepsAndSubagents()
     try testAggregatorWindowingAndZeroFill()
     try testPiCodexAndT3Discovery()
-    print("All 5 tests passed.")
+    try testDeletedConversationHistoryPreserved()
+    print("All 6 tests passed.")
 } catch {
     fail("Unexpected error: \(error)")
 }

@@ -91,10 +91,10 @@ struct SettingsView: View {
                         }
 
                     HStack {
-                        Button("Clear Parse Cache & Refresh") {
+                        Button("Rescan Live Logs") {
                             Task {
                                 await store.clearCacheAndRefresh()
-                                store.statusMessage = "Cache rebuilt in \(store.lastRefreshDurationMs)ms"
+                                store.statusMessage = "Rescanned in \(store.lastRefreshDurationMs)ms (deleted history kept)"
                             }
                         }
                         Spacer()

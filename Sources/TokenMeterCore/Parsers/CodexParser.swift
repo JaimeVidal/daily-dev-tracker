@@ -164,6 +164,12 @@ public struct CodexParser: Sendable {
             await cache.saveIfDirty()
         }
 
+        let livePaths = Set(jobs.map(\.path))
+        let archived = await cache.archivedEntries(for: .codex, excludingPaths: livePaths)
+        for (path, entry) in archived {
+            mergeCached(entry, filePath: path, into: &result)
+        }
+
         return result
     }
 
@@ -288,7 +294,8 @@ public struct CodexParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
-            isSubagent: false
+            isSubagent: false,
+            provider: .codex
         )
     }
 }

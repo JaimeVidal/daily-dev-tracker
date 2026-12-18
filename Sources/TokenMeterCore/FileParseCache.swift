@@ -18,6 +18,7 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
     public var sessionDayKeys: Set<String>
     public var modelSessionDayKeys: [String: Set<String>]
     public var isSubagent: Bool
+    public var provider: Provider?
 
     public init(
         mtime: TimeInterval,
@@ -26,7 +27,8 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
         dailyByModel: [String: [String: CachedDayStats]] = [:],
         sessionDayKeys: Set<String>,
         modelSessionDayKeys: [String: Set<String>] = [:],
-        isSubagent: Bool
+        isSubagent: Bool,
+        provider: Provider? = nil
     ) {
         self.mtime = mtime
         self.size = size
@@ -35,11 +37,13 @@ public struct CachedFileEntry: Codable, Sendable, Equatable {
         self.sessionDayKeys = sessionDayKeys
         self.modelSessionDayKeys = modelSessionDayKeys
         self.isSubagent = isSubagent
+        self.provider = provider
     }
 }
 
 public actor FileParseCache {
     private let cacheURL: URL
+    private let legacyCacheURL: URL?
     private var entries: [String: CachedFileEntry] = [:]
     private var loaded = false
     private var dirty = false
@@ -47,21 +51,46 @@ public actor FileParseCache {
     public init(cacheURL: URL? = nil) {
         if let cacheURL {
             self.cacheURL = cacheURL
+            self.legacyCacheURL = nil
         } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+            self.cacheURL = appSupport
+                .appendingPathComponent("TokenMeter", isDirectory: true)
+                .appendingPathComponent("usage-history.json")
+
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
-            self.cacheURL = caches
+            self.legacyCacheURL = caches
                 .appendingPathComponent("TokenMeter", isDirectory: true)
                 .appendingPathComponent("cache-v3.json")
         }
     }
 
+    public static func inferredProvider(forPath path: String, stored: Provider?) -> Provider? {
+        if let stored { return stored }
+        if path.contains("/.claude") { return .claude }
+        if path.contains("antigravity") || path.contains("/brain/") { return .agy }
+        if path.contains("/.codex") { return .codex }
+        if path.contains("/.pi/") { return .pi }
+        return nil
+    }
+
     public func loadIfNeeded() {
         guard !loaded else { return }
         loaded = true
-        guard let data = try? Data(contentsOf: cacheURL) else { return }
-        if let decoded = try? JSONDecoder().decode([String: CachedFileEntry].self, from: data) {
+        if let data = try? Data(contentsOf: cacheURL),
+           let decoded = try? JSONDecoder().decode([String: CachedFileEntry].self, from: data) {
             self.entries = decoded
+            return
+        }
+        // One-time migration from legacy Caches/TokenMeter/cache-v3.json
+        if let legacy = legacyCacheURL,
+           let data = try? Data(contentsOf: legacy),
+           let decoded = try? JSONDecoder().decode([String: CachedFileEntry].self, from: data) {
+            self.entries = decoded
+            self.dirty = true
+            saveIfDirty()
         }
     }
 
@@ -72,6 +101,18 @@ public actor FileParseCache {
             return existing
         }
         return nil
+    }
+
+    public func archivedEntries(for provider: Provider, excludingPaths: Set<String>) -> [(path: String, entry: CachedFileEntry)] {
+        loadIfNeeded()
+        var result: [(String, CachedFileEntry)] = []
+        for (path, entry) in entries {
+            guard !excludingPaths.contains(path) else { continue }
+            if Self.inferredProvider(forPath: path, stored: entry.provider) == provider {
+                result.append((path, entry))
+            }
+        }
+        return result
     }
 
     public func store(_ entry: CachedFileEntry, for path: String) {
@@ -88,6 +129,18 @@ public actor FileParseCache {
         if let data = try? JSONEncoder().encode(entries) {
             try? data.write(to: cacheURL, options: .atomic)
         }
+    }
+
+    /// Invalidates only entries whose files still exist on disk, preserving archived history of deleted conversations.
+    public func invalidateLiveEntries() {
+        loadIfNeeded()
+        let fm = FileManager.default
+        let liveKeys = entries.keys.filter { fm.fileExists(atPath: $0) }
+        for key in liveKeys {
+            entries.removeValue(forKey: key)
+        }
+        dirty = true
+        saveIfDirty()
     }
 
     public func clear() {

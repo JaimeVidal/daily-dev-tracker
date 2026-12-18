@@ -189,6 +189,12 @@ public struct ClaudeParser: Sendable {
             await cache.saveIfDirty()
         }
 
+        let livePaths = Set(jobs.map(\.path))
+        let archived = await cache.archivedEntries(for: .claude, excludingPaths: livePaths)
+        for (path, entry) in archived {
+            mergeCached(entry, filePath: path, into: &result)
+        }
+
         return result
     }
 
@@ -320,7 +326,8 @@ public struct ClaudeParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
-            isSubagent: isSubagent
+            isSubagent: isSubagent,
+            provider: .claude
         )
     }
 }

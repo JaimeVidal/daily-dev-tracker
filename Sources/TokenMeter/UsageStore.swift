@@ -282,7 +282,7 @@ final class UsageStore {
 
     func clearCacheAndRefresh() async {
         cachedRawResults = nil
-        await aggregator.cache.clear()
+        await aggregator.cache.invalidateLiveEntries()
         await refresh()
     }
 

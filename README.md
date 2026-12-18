@@ -15,6 +15,7 @@ A lightweight, native macOS desktop widget & menu bar app (Swift 6 + SwiftUI + S
 - **Views**: switch stacked chart & breakdown between **App** and **Model**, and between **currency** and **tokens**
 - **Multi-currency**: auto-detects `USD`, `SEK (kr)`, `EUR`, or `GBP` from your macOS locale, with live FX rates (Frankfurter)
 - **Native desktop widget**: pinned behind normal app windows, draggable anywhere, remembers position, optional Launch at Login
+- **Durable history**: archives parsed per-file stats in `~/Library/Application Support/TokenMeter/usage-history.json`, so deleting or cleaning old conversations in Claude/AGY/Codex/Pi never erases your token & spend history
 
 ## Install (macOS 15+, Apple Silicon)
 

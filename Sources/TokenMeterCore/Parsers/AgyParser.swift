@@ -105,6 +105,17 @@ public struct AgyParser: Sendable {
             await cache.saveIfDirty()
         }
 
+        let livePaths = Set(jobs.map(\.path))
+        let archived = await cache.archivedEntries(for: .agy, excludingPaths: livePaths)
+        for (path, entry) in archived {
+            let convId = URL(fileURLWithPath: path)
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .lastPathComponent
+            mergeCached(entry, conversationId: convId, into: &result)
+        }
+
         return result
     }
 
@@ -237,7 +248,8 @@ public struct AgyParser: Sendable {
             dailyByModel: dailyByModel,
             sessionDayKeys: sessionDayKeys,
             modelSessionDayKeys: modelSessionDayKeys,
-            isSubagent: isSubagent
+            isSubagent: isSubagent,
+            provider: .agy
         )
     }
 }

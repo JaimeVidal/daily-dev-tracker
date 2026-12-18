@@ -57,30 +57,39 @@ enum Formatters {
 
     static func formatConverted(_ val: Double, currency: Currency, compact: Bool = false) -> String {
         if currency == .sek {
-            if compact {
-                if val >= 1_000_000 { return String(format: "%.1fM kr", val / 1_000_000) }
-                if val >= 100_000 { return String(format: "%.0fk kr", val / 1_000) }
-                if val >= 10_000 { return String(format: "%.1fk kr", val / 1_000) }
-                if val >= 10 { return String(format: "%.0f kr", val) }
-                return String(format: "%.1f kr", val)
-            } else {
-                if val >= 1_000_000 { return String(format: "%.2fM kr", val / 1_000_000) }
-                if val >= 10 { return String(format: "%.0f kr", val) }
-                return String(format: "%.2f kr", val)
+            if val >= 1_000_000 {
+                return String(format: compact ? "%.1fM kr" : "%.2fM kr", val / 1_000_000)
             }
+            if val >= 1_000 {
+                if compact && val >= 100_000 {
+                    return String(format: "%.0fk kr", val / 1_000)
+                }
+                return String(format: "%.1fk kr", val / 1_000)
+            }
+            if val >= 10 { return String(format: "%.0f kr", val) }
+            return String(format: compact ? "%.1f kr" : "%.2f kr", val)
         }
         let sym = currency.shortSymbol
-        if compact {
-            if val >= 1_000_000 { return String(format: "%@%.1fM", sym, val / 1_000_000) }
-            if val >= 10_000 { return String(format: "%@%.1fk", sym, val / 1_000) }
+        if val >= 1_000_000 {
+            return String(format: compact ? "%@%.1fM" : "%@%.2fM", sym, val / 1_000_000)
         }
-        if val >= 1000 {
-            return String(format: "%@%.0f", sym, val)
-        } else if val >= 100 {
+        if val >= 1_000 {
+            return String(format: "%@%.1fk", sym, val / 1_000)
+        }
+        if val >= 100 {
             return String(format: "%@%.1f", sym, val)
-        } else {
-            return String(format: "%@%.2f", sym, val)
         }
+        return String(format: "%@%.2f", sym, val)
+    }
+
+    static func exactMoney(usd: Double, currency: Currency, rate: Double) -> String {
+        let val = usd * rate
+        let nf = NumberFormatter()
+        nf.numberStyle = .decimal
+        nf.maximumFractionDigits = currency == .sek ? 0 : 2
+        nf.minimumFractionDigits = currency == .sek ? 0 : 2
+        let formatted = nf.string(from: NSNumber(value: val)) ?? String(format: "%.2f", val)
+        return currency == .sek ? "\(formatted) kr" : "\(currency.shortSymbol)\(formatted)"
     }
 
     static func tokens(_ count: Int) -> String {
@@ -239,47 +248,18 @@ struct WidgetView: View {
     }
 
     private var heroMetrics: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(Formatters.money(usd: store.snapshot.totalUSD, currency: store.currency, rate: store.currentRate))
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .foregroundStyle(.primary)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(Formatters.tokens(store.snapshot.totalTokens)) tok")
-                    .font(.system(size: 11.5, weight: .semibold))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(Formatters.money(usd: store.snapshot.totalUSD, currency: store.currency, rate: store.currentRate))
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.primary)
+                    .help(Formatters.exactMoney(usd: store.snapshot.totalUSD, currency: store.currency, rate: store.currentRate))
 
-                HStack(spacing: 4) {
-                    Text("\(store.snapshot.totalSessions) sessions")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(.primary.opacity(0.08)))
-                        .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
 
-                    let hits = store.snapshot.totalLimitHits
-                    let breakdown = store.snapshot.providers
-                        .map { "\($0.provider.displayName) \($0.limitHits)" }
-                        .joined(separator: " · ")
-                    Text(hits == 1 ? "1 limit" : "\(hits) limits")
-                        .font(.system(size: 10, weight: .medium))
-                        .monospacedDigit()
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(hits > 0 ? Color.orange.opacity(0.18) : .primary.opacity(0.06)))
-                        .foregroundStyle(hits > 0 ? Color.orange : Color.secondary)
-                        .help("Rate/usage limit hits (\(store.selectedWindow.label)): \(breakdown)")
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 1) {
                     ForEach(GroupBy.allCases) { mode in
                         Button {
@@ -301,6 +281,42 @@ struct WidgetView: View {
                 }
                 .padding(2)
                 .background(Capsule().fill(.primary.opacity(0.06)))
+            }
+
+            HStack(alignment: .center, spacing: 6) {
+                Text("\(Formatters.tokens(store.snapshot.totalTokens)) tok")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.secondary)
+
+                Text("\(store.snapshot.totalSessions) sessions")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(.primary.opacity(0.08)))
+                    .foregroundStyle(.secondary)
+
+                let hits = store.snapshot.totalLimitHits
+                let breakdown = store.snapshot.providers
+                    .map { "\($0.provider.displayName) \($0.limitHits)" }
+                    .joined(separator: " · ")
+                Text(hits == 1 ? "1 limit" : "\(hits) limits")
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(hits > 0 ? Color.orange.opacity(0.18) : .primary.opacity(0.06)))
+                    .foregroundStyle(hits > 0 ? Color.orange : Color.secondary)
+                    .help("Rate/usage limit hits (\(store.selectedWindow.label)): \(breakdown)")
+
+                Spacer(minLength: 4)
 
                 HStack(spacing: 1) {
                     ForEach(ChartMetric.allCases) { metric in
